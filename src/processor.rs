@@ -42,16 +42,19 @@ impl RollingAverage {
     }
 
     /// Returns the number of samples currently stored in the window.
+    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.samples.len()
     }
 
     /// Returns `true` if the window contains no samples.
+    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.samples.is_empty()
     }
 
     /// Removes all buffered samples.
+    #[allow(dead_code)]
     pub fn clear(&mut self) {
         self.samples.clear();
     }
@@ -91,6 +94,7 @@ impl LowPassFilter {
     }
 
     /// Resets the internal filter state.
+    #[allow(dead_code)]
     pub fn reset(&mut self) {
         self.state = None;
     }
@@ -177,6 +181,7 @@ impl AxisFilter {
         self.rolling.push(smoothed)
     }
 
+    #[allow(dead_code)]
     fn reset(&mut self) {
         self.low_pass.reset();
         self.rolling.clear();
@@ -284,6 +289,7 @@ impl TelemetryProcessor {
     }
 
     /// Ingests any combination of sensor readings available at the current tick and aggregates them.
+    #[allow(dead_code)]
     pub fn process_batch(
         &mut self,
         timestamp_ms: u64,
@@ -322,6 +328,7 @@ impl TelemetryProcessor {
     }
 
     /// Clears all rolling windows, filter states, and cached readings.
+    #[allow(dead_code)]
     pub fn reset(&mut self) {
         self.baro_pressure.reset();
         self.baro_altitude.reset();

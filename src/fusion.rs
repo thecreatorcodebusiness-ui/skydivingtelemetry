@@ -103,16 +103,19 @@ impl SensorFusion {
     }
 
     /// Returns the most recently classified flight state.
+    #[allow(dead_code)]
     pub const fn flight_state(&self) -> FlightState {
         self.current_state
     }
 
     /// Returns the latest smoothed vertical speed in m/s.
+    #[allow(dead_code)]
     pub fn vertical_speed_mps(&self) -> f32 {
         self.vertical_speed_filter.value().unwrap_or(0.0)
     }
 
     /// Clears internal history and returns the estimator to [`FlightState::Ground`].
+    #[allow(dead_code)]
     pub fn reset(&mut self) {
         self.prev_baro_sample = None;
         self.vertical_speed_filter.reset();

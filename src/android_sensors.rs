@@ -96,6 +96,7 @@ impl AndroidSensorManager {
     }
 
     /// Sets the reference sea-level pressure (hPa) used for barometric altitude conversion.
+    #[allow(dead_code)]
     pub fn set_sea_level_pressure_hpa(&mut self, pressure_hpa: f32) {
         self.sea_level_pressure_hpa = pressure_hpa;
     }
