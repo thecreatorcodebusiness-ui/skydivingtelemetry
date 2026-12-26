@@ -1,18 +1,12 @@
-mod android_sensors;
-mod csv_loader;
-mod fusion;
-mod processor;
-mod sensors;
-
 use std::env;
 use std::path::Path;
 use std::process;
 
-use android_sensors::*;
-use csv_loader::{load_csv_events, replay_rows, CSV_HEADER};
-use fusion::*;
-use processor::TelemetryProcessor;
-use sensors::{accelerometer, barometer, gyroscope};
+use skydiving_telemetry::android_sensors::*;
+use skydiving_telemetry::csv_loader::{load_csv_events, replay_rows, CSV_HEADER};
+use skydiving_telemetry::fusion::*;
+use skydiving_telemetry::processor::TelemetryProcessor;
+use skydiving_telemetry::sensors::{accelerometer, barometer, gyroscope};
 
 /// Inverse of [`barometer::BarometerReading::from_pressure`] for generating simulated pressure data.
 fn pressure_from_altitude_m(altitude_m: f32) -> f32 {
