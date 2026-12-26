@@ -1,9 +1,15 @@
 mod android_sensors;
+mod csv_loader;
 mod fusion;
 mod processor;
 mod sensors;
 
+use std::env;
+use std::path::Path;
+use std::process;
+
 use android_sensors::*;
+use csv_loader::{load_csv_events, replay_rows, CSV_HEADER};
 use fusion::*;
 use processor::TelemetryProcessor;
 use sensors::{accelerometer, barometer, gyroscope};
@@ -59,7 +65,53 @@ fn print_snapshot(label: &str, fused: &FusedTelemetry, accel_rate_hz: u16) {
     );
 }
 
-fn main() {
+fn print_usage(program: &str) {
+    println!("Usage: {program} [--csv <path>]");
+    println!("  (no args)        Run the built-in simulated jump timeline");
+    println!("  --csv <path>     Process telemetry CSV ({CSV_HEADER})");
+    println!("  -h, --help       Show this help message");
+}
+
+fn run_csv_mode(path: &Path) -> Result<(), String> {
+    let rows = load_csv_events(path)?;
+    let summary = replay_rows(&rows);
+
+    println!("=== skydiving_telemetry CSV replay: {} ===", path.display());
+    println!("Samples processed: {}", summary.samples);
+    println!("Duration:          {:.2} s", summary.duration_ms() as f32 / 1_000.0);
+
+    println!("\n--- State transitions ({}) ---", summary.transitions.len());
+    if summary.transitions.is_empty() {
+        println!("(none)");
+    } else {
+        for tr in &summary.transitions {
+            println!(
+                "  t={:7.2}s | {:?} -> {:?}",
+                tr.timestamp_ms as f32 / 1_000.0,
+                tr.from,
+                tr.to
+            );
+        }
+    }
+
+    println!("\n--- Summary stats ---");
+    println!(
+        "  Altitude range:  {:.1} m .. {:.1} m",
+        summary.min_altitude_m, summary.max_altitude_m
+    );
+    println!("  Max climb rate:  {:+.2} m/s", summary.max_climb_mps);
+    println!("  Max descent:     {:+.2} m/s", summary.max_descent_mps);
+    println!("  Peak |accel|:    {:.2} g", summary.peak_accel_g);
+    println!("  Peak |gyro|:     {:.2} deg/s", summary.peak_gyro_dps);
+    println!("  Shock events:    {}", summary.shock_events);
+    if let Some(final_state) = summary.final_state {
+        println!("  Final state:     {final_state:?}");
+    }
+
+    Ok(())
+}
+
+fn run_simulation() {
     let mut manager = AndroidSensorManager::default();
     let mut processor = TelemetryProcessor::default();
     let mut fusion = SensorFusion::new(0.8);
@@ -185,5 +237,46 @@ fn main() {
     }
     if let Some(f) = last {
         print_snapshot("Landed", &f, manager.accel_rate_hz());
+    }
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let program = args
+        .first()
+        .map(String::as_str)
+        .unwrap_or("skydiving_telemetry");
+
+    match args.get(1).map(String::as_str) {
+        None => run_simulation(),
+        Some("-h" | "--help") => print_usage(program),
+        Some("--csv") => {
+            let Some(path) = args.get(2) else {
+                eprintln!("Error: --csv requires a file path.");
+                print_usage(program);
+                process::exit(1);
+            };
+            if let Err(err) = run_csv_mode(Path::new(path)) {
+                eprintln!("Error: {err}");
+                process::exit(1);
+            }
+        }
+        Some(flag) if flag.starts_with("--csv=") => {
+            let path = &flag["--csv=".len()..];
+            if path.is_empty() {
+                eprintln!("Error: --csv= requires a non-empty file path.");
+                print_usage(program);
+                process::exit(1);
+            }
+            if let Err(err) = run_csv_mode(Path::new(path)) {
+                eprintln!("Error: {err}");
+                process::exit(1);
+            }
+        }
+        Some(other) => {
+            eprintln!("Error: unrecognized argument '{other}'.");
+            print_usage(program);
+            process::exit(1);
+        }
     }
 }
