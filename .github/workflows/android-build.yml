@@ -1,0 +1,59 @@
+name: Android Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Build libskydiving_telemetry.so (arm64-v8a & armeabi-v7a)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain and Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Locate pre-installed Android NDK
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "${ANDROID_NDK_HOME}" ]; then
+            NDK_PATH="${ANDROID_NDK_HOME}"
+          elif [ -n "${ANDROID_NDK_ROOT:-}" ] && [ -d "${ANDROID_NDK_ROOT}" ]; then
+            NDK_PATH="${ANDROID_NDK_ROOT}"
+          elif [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}/ndk" ]; then
+            NDK_PATH="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          elif [ -d "/usr/local/lib/android/sdk/ndk" ]; then
+            NDK_PATH="$(find /usr/local/lib/android/sdk/ndk -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          else
+            echo "::error::Pre-installed Android NDK not found on runner."
+            exit 1
+          fi
+          echo "Using ANDROID_NDK_HOME=${NDK_PATH}"
+          echo "ANDROID_NDK_HOME=${NDK_PATH}" >> "${GITHUB_ENV}"
+
+      - name: Build Android shared libraries with cargo-ndk
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -o jniLibs build --release
+
+      - name: List built libraries
+        run: ls -lh jniLibs/arm64-v8a/libskydiving_telemetry.so jniLibs/armeabi-v7a/libskydiving_telemetry.so
+
+      - name: Upload jniLibs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: skydiving-telemetry-android-jniLibs
+          path: jniLibs/
+          if-no-files-found: error
