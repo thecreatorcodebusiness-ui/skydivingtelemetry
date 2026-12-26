@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skydiving Telemetry</string>
+    <string name="label_flight_state">Flight State</string>
+    <string name="label_altitude">Altitude</string>
+    <string name="label_vspeed">Vertical Speed</string>
+    <string name="label_accel">Acceleration Magnitude</string>
+    <string name="label_gyro">Angular Velocity Magnitude</string>
+    <string name="label_shock">Shock Events</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_reset">Reset</string>
+    <string name="status_running">Live sensor fusion active</string>
+    <string name="status_stopped">Stopped</string>
+</resources>
