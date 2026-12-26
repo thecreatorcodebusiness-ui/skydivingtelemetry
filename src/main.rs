@@ -8,116 +8,61 @@ use fusion::*;
 use processor::TelemetryProcessor;
 use sensors::{accelerometer, barometer, gyroscope};
 
+/// Inverse of [`barometer::BarometerReading::from_pressure`] for generating simulated pressure data.
+fn pressure_from_altitude_m(altitude_m: f32) -> f32 {
+    barometer::SEA_LEVEL_PRESSURE_HPA * (1.0 - altitude_m / 44_330.0).powf(1.0 / 0.1903)
+}
+
+fn push_tick(
+    manager: &mut AndroidSensorManager,
+    processor: &mut TelemetryProcessor,
+    fusion: &mut SensorFusion,
+    timestamp_ms: u64,
+    altitude_m: f32,
+    accel: (f32, f32, f32),
+    gyro: (f32, f32, f32),
+) -> Option<FusedTelemetry> {
+    let events = [
+        AndroidSensorEvent::Barometer {
+            timestamp_ms,
+            pressure_hpa: pressure_from_altitude_m(altitude_m),
+        },
+        AndroidSensorEvent::Accelerometer {
+            timestamp_ms,
+            x_g: accel.0,
+            y_g: accel.1,
+            z_g: accel.2,
+        },
+        AndroidSensorEvent::Gyroscope {
+            timestamp_ms,
+            x_dps: gyro.0,
+            y_dps: gyro.1,
+            z_dps: gyro.2,
+        },
+    ];
+    manager
+        .process_events(processor, &events)
+        .map(|packet| fusion.update(&packet))
+}
+
+fn print_snapshot(label: &str, fused: &FusedTelemetry, accel_rate_hz: u16) {
+    println!(
+        "[{label:13}] t={:4}s | state={:?} | alt={:6.1}m | vspeed={:+6.2} m/s | |a|={:.2}g | |w|={:.2} deg/s | shock={} (accel_rate={}Hz)",
+        fused.timestamp_ms / 1_000,
+        fused.flight_state,
+        fused.altitude_m.unwrap_or(0.0),
+        fused.vertical_speed_mps,
+        fused.accel_magnitude_g.unwrap_or(0.0),
+        fused.gyro_magnitude_dps.unwrap_or(0.0),
+        fused.shock_detected,
+        accel_rate_hz,
+    );
+}
+
 fn main() {
     let mut manager = AndroidSensorManager::default();
     let mut processor = TelemetryProcessor::default();
     let mut fusion = SensorFusion::new(0.8);
-
-    // Simulated jump timeline: Ground -> Climb -> Freefall -> CanopyOpening -> UnderCanopy -> Landed
-    let timeline = [
-        (
-            "Ground",
-            vec![
-                AndroidSensorEvent::Barometer {
-                    timestamp_ms: 0,
-                    pressure_hpa: 1013.25,
-                },
-                AndroidSensorEvent::Accelerometer {
-                    timestamp_ms: 0,
-                    x_g: 0.02,
-                    y_g: -0.01,
-                    z_g: 1.00,
-                },
-                AndroidSensorEvent::Gyroscope {
-                    timestamp_ms: 0,
-                    x_dps: 0.2,
-                    y_dps: -0.1,
-                    z_dps: 0.1,
-                },
-            ],
-        ),
-        (
-            "Climb",
-            vec![
-                AndroidSensorEvent::Barometer {
-                    timestamp_ms: 1_000,
-                    pressure_hpa: 1012.40,
-                },
-                AndroidSensorEvent::Accelerometer {
-                    timestamp_ms: 1_000,
-                    x_g: 0.05,
-                    y_g: 0.00,
-                    z_g: 1.15,
-                },
-            ],
-        ),
-        (
-            "Freefall",
-            vec![
-                AndroidSensorEvent::Barometer {
-                    timestamp_ms: 2_000,
-                    pressure_hpa: 1020.00,
-                },
-                AndroidSensorEvent::Accelerometer {
-                    timestamp_ms: 2_000,
-                    x_g: 0.10,
-                    y_g: -0.05,
-                    z_g: 0.95,
-                },
-                AndroidSensorEvent::Gyroscope {
-                    timestamp_ms: 2_000,
-                    x_dps: 12.0,
-                    y_dps: -4.0,
-                    z_dps: 3.5,
-                },
-            ],
-        ),
-        (
-            "Opening shock",
-            vec![
-                AndroidSensorEvent::Barometer {
-                    timestamp_ms: 3_000,
-                    pressure_hpa: 1025.00,
-                },
-                AndroidSensorEvent::Accelerometer {
-                    timestamp_ms: 3_000,
-                    x_g: 0.25,
-                    y_g: 0.15,
-                    z_g: 5.20,
-                },
-            ],
-        ),
-        (
-            "Under canopy",
-            vec![
-                AndroidSensorEvent::Barometer {
-                    timestamp_ms: 4_000,
-                    pressure_hpa: 1026.00,
-                },
-                AndroidSensorEvent::Accelerometer {
-                    timestamp_ms: 4_000,
-                    x_g: 0.04,
-                    y_g: 0.02,
-                    z_g: 1.05,
-                },
-            ],
-        ),
-        (
-            "Landed",
-            vec![
-                AndroidSensorEvent::Barometer {
-                    timestamp_ms: 5_000,
-                    pressure_hpa: 1026.00,
-                },
-                AndroidSensorEvent::Accelerometer {
-                    timestamp_ms: 5_000,
-                    x_g: 0.00,
-                    y_g: 0.00,
-                    z_g: 1.00,
-                },
-            ],
-        ),
-    ];
 
     println!("=== skydiving_telemetry sensor fusion run ===");
     println!(
@@ -134,20 +79,111 @@ fn main() {
         manager.gyro_rate_hz(),
     );
 
-    for (label, events) in &timeline {
-        if let Some(packet) = manager.process_events(&mut processor, events) {
-            let fused = fusion.update(&packet);
-            println!(
-                "[{label:13}] t={:4}ms | state={:?} | alt={:.1}m | vspeed={:+.2} m/s | |a|={:.2}g | |w|={:.2} deg/s | shock={} (accel_rate={}Hz)",
-                fused.timestamp_ms,
-                fused.flight_state,
-                fused.altitude_m.unwrap_or(0.0),
-                fused.vertical_speed_mps,
-                fused.accel_magnitude_g.unwrap_or(0.0),
-                fused.gyro_magnitude_dps.unwrap_or(0.0),
-                fused.shock_detected,
-                manager.accel_rate_hz(),
-            );
-        }
+    let mut t_s: u64 = 0;
+    let mut alt_m: f32 = 0.0;
+    let mut last = None;
+
+    // 1. Ground: steady at 0 m for 10 s.
+    for _ in 0..10 {
+        last = push_tick(
+            &mut manager,
+            &mut processor,
+            &mut fusion,
+            t_s * 1_000,
+            alt_m,
+            (0.02, -0.01, 1.00),
+            (0.2, -0.1, 0.1),
+        );
+        t_s += 1;
+    }
+    if let Some(f) = last {
+        print_snapshot("Ground", &f, manager.accel_rate_hz());
+    }
+
+    // 2. Climb: ascend at +10 m/s to 2,000 m.
+    for _ in 0..200 {
+        alt_m += 10.0;
+        last = push_tick(
+            &mut manager,
+            &mut processor,
+            &mut fusion,
+            t_s * 1_000,
+            alt_m,
+            (0.05, 0.00, 1.15),
+            (0.3, 0.1, -0.2),
+        );
+        t_s += 1;
+    }
+    if let Some(f) = last {
+        print_snapshot("Climb", &f, manager.accel_rate_hz());
+    }
+
+    // 3. Freefall: descend at -50 m/s for 20 s.
+    for _ in 0..20 {
+        alt_m -= 50.0;
+        last = push_tick(
+            &mut manager,
+            &mut processor,
+            &mut fusion,
+            t_s * 1_000,
+            alt_m,
+            (0.10, -0.05, 0.95),
+            (12.0, -4.0, 3.5),
+        );
+        t_s += 1;
+    }
+    if let Some(f) = last {
+        print_snapshot("Freefall", &f, manager.accel_rate_hz());
+    }
+
+    // 4. CanopyOpening: high-G opening shock while still descending quickly.
+    alt_m -= 35.0;
+    last = push_tick(
+        &mut manager,
+        &mut processor,
+        &mut fusion,
+        t_s * 1_000,
+        alt_m,
+        (0.25, 0.15, 5.20),
+        (18.0, -6.0, 5.0),
+    );
+    t_s += 1;
+    if let Some(f) = last {
+        print_snapshot("Opening shock", &f, manager.accel_rate_hz());
+    }
+
+    // 5. UnderCanopy: stabilized descent at -5 m/s down to ground level.
+    while alt_m > 0.0 {
+        alt_m = (alt_m - 5.0).max(0.0);
+        last = push_tick(
+            &mut manager,
+            &mut processor,
+            &mut fusion,
+            t_s * 1_000,
+            alt_m,
+            (0.04, 0.02, 1.05),
+            (1.2, -0.4, 0.3),
+        );
+        t_s += 1;
+    }
+    if let Some(f) = last {
+        print_snapshot("Under canopy", &f, manager.accel_rate_hz());
+    }
+
+    // 6. Landed: stationary at 0 m long enough for rolling/LPF filters to settle.
+    for _ in 0..30 {
+        last = push_tick(
+            &mut manager,
+            &mut processor,
+            &mut fusion,
+            t_s * 1_000,
+            0.0,
+            (0.00, 0.00, 1.00),
+            (0.0, 0.0, 0.0),
+        );
+        t_s += 1;
+    }
+    if let Some(f) = last {
+        print_snapshot("Landed", &f, manager.accel_rate_hz());
     }
 }
